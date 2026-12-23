@@ -1,0 +1,89 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Sky Hunter Rally</title>
+<script>
+var G={pause(){},resume(){}};
+window.GD_OPTIONS={gameId:"YOUR_GD_GAME_ID",onEvent(e){if(e.name==="SDK_GAME_PAUSE")G.pause();if(e.name==="SDK_GAME_START")G.resume()}};
+</script>
+<script async src="https://html5.api.gamedistribution.com/main.min.js" id="gamedistribution-jssdk"></script>
+<style>
+body{margin:0;overflow:hidden;background:#f6a35c;font:700 18px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none}
+canvas{display:block}
+#hud{position:fixed;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;text-shadow:0 2px 3px #000a;pointer-events:none}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#1b1e4bcc;text-align:center;padding:16px}
+h1{margin:0;font-size:clamp(32px,9vw,64px);color:#ffd23f}
+p{margin:0;max-width:420px}
+button{font:inherit;font-size:22px;padding:14px 34px;border:0;border-radius:12px;background:#ffd23f;color:#1b1e4b}
+#snd{font-size:15px;padding:8px 16px}
+</style></head><body>
+<div id="hud"><span id="l"></span><span id="s"></span><span id="h"></span></div>
+<div id="menu"><h1>Sky Hunter Rally</h1><p id="msg">Drag or use arrow keys to steer. Tap a bird (or press Space) to shoot. Dodge the rocks!</p><button id="play">Play</button><button id="snd">Sound: On</button></div>
+<script src="three.min.js"></script>
+<script>
+const T=THREE,$=i=>document.getElementById(i);
+const R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0xf6a35c);S.fog=new T.Fog(0xf6a35c,35,100);
+const C=new T.PerspectiveCamera(60,1,.1,200);
+S.add(new T.HemisphereLight(0xfff1d6,0x6b4a3a,1));const sun=new T.DirectionalLight(0xffffff,.7);sun.position.set(5,10,4);S.add(sun);
+function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.fov=C.aspect<1?80:60;C.updateProjectionMatrix()}
+onresize=size;size();C.position.set(0,5,9);C.lookAt(0,2,-8);
+const mat=c=>new T.MeshLambertMaterial({color:c,flatShading:true});
+function mesh(g,c,x=0,y=0,z=0,p=S){const m=new T.Mesh(g,mat(c));m.position.set(x,y,z);p.add(m);return m}
+const box=(w,h,d)=>new T.BoxGeometry(w,h,d);
+mesh(box(200,1,240),0xd9a066,0,-.6,-90);mesh(box(12,.1,240),0x4a4458,0,0,-90);
+const scroll=[];
+for(let i=0;i<20;i++)scroll.push(mesh(box(.3,.05,3),0xffe9a8,0,.08,-i*6));
+for(let i=0;i<30;i++){const s=i%2?1:-1,h=2+Math.random()*5;scroll.push(mesh(new T.ConeGeometry(1.5,h,6),i%3?0x2f8f6b:0xb5533c,s*(9+Math.random()*10),h/2,-i*4))}
+const jeep=new T.Group();S.add(jeep);
+mesh(box(2,.7,3),0x2ec4b6,0,.9,0,jeep);mesh(box(1.7,.7,1.3),0x1b1e4b,0,1.55,.4,jeep);mesh(box(.3,.3,1.6),0x333333,0,2.05,-.4,jeep);
+for(const x of[-1.1,1.1])for(const z of[-1,1])mesh(new T.CylinderGeometry(.5,.5,.4,10),0x222222,x,.5,z,jeep).rotation.z=Math.PI/2;
+function bird(boss){const g=new T.Group(),c=boss?0x7b2cbf:0xe63946;
+mesh(new T.SphereGeometry(.7,8,6),c,0,0,0,g);mesh(new T.ConeGeometry(.25,.6,5),0xffd23f,0,0,.85,g).rotation.x=Math.PI/2;
+for(const x of[-.25,.25])mesh(new T.SphereGeometry(.14,6,6),0xffffff,x,.25,.6,g);
+g.wings=[-1,1].map(s=>{const w=new T.Group();g.add(w);mesh(box(1.3,.1,.6),c,s*1.1,0,0,w);w.s=s;return w});
+g.scale.setScalar(boss?3:1);S.add(g);return g}
+let birds=[],rocks=[],fx=[],run=false,level=1,score=0,hp=3,kills=0,tx=0,t=0,spawn=0,rock=2,boss=false,best=0,mute=false,ad=false,ac,master;
+try{best=+localStorage.shr||0}catch(e){}
+function beep(f,d=.1,type="square",v=.08){if(!ac||mute||ad)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g);g.connect(master);o.start();o.stop(ac.currentTime+d)}
+let note=0;setInterval(()=>{if(run)beep([220,277,330,415,330,277,247,330][note++%8],.2,"triangle",.05)},230);
+const need=()=>6+level*2;
+function hud(){$("l").textContent="Level "+level+(boss?" BOSS":" "+kills+"/"+need());$("s").textContent="Score "+score;$("h").textContent="Lives "+"♥".repeat(Math.max(hp,0))}
+function clear(){[...birds,...rocks,...fx].forEach(o=>S.remove(o));birds=[];rocks=[];fx=[]}
+function end(title,btn){run=false;best=Math.max(best,score);try{localStorage.shr=best}catch(e){}$("menu").style.display="flex";$("msg").textContent=title+" Score "+score+", best "+best+".";$("play").textContent=btn}
+let lastAd=0;
+$("play").onclick=()=>{ac=ac||new AudioContext();ac.resume();if(!master){master=ac.createGain();master.connect(ac.destination)}
+if(hp<=0){level=1;score=0;hp=3}
+clear();kills=0;boss=false;spawn=0;rock=2;$("menu").style.display="none";hud();run=true;
+if(Date.now()-lastAd>120000&&window.gdsdk&&gdsdk.showAd){lastAd=Date.now();const p=gdsdk.showAd();p&&p.catch&&p.catch(()=>{})}};
+$("snd").onclick=()=>{mute=!mute;$("snd").textContent="Sound: "+(mute?"Off":"On")};
+let held=false;
+G.pause=()=>{ad=true;held=run;run=false;ac&&ac.suspend()};
+G.resume=()=>{ad=false;ac&&ac.resume();if(held){held=false;$("menu").style.display="flex";$("msg").textContent="Ready? Tap to continue.";$("play").textContent="Continue";const old=$("play").onclick;$("play").onclick=()=>{$("menu").style.display="none";run=true;$("play").onclick=old}}};
+function burst(p,c){for(let i=0;i<10;i++){const m=mesh(box(.25,.25,.25),c,p.x,p.y,p.z);m.v=new T.Vector3().randomDirection().multiplyScalar(8);m.life=.6;fx.push(m)}}
+const ray=new T.Raycaster();
+function shoot(b){beep(160,.08,"sawtooth");if(!b)return;const p=b.position;burst(p,0xffd23f);beep(600,.12);
+if(--b.hp>0)return;S.remove(b);birds.splice(birds.indexOf(b),1);score+=b.boss?200:10;
+if(b.boss){level++;if(level>10){hp=0;end("You won all 10 levels!","Play again")}else{hp=Math.min(hp+1,3);end("Level clear!","Next level")}}else kills++;hud()}
+function hurt(){hp--;beep(80,.4,"sawtooth",.2);hud();if(hp<=0)end("Game over.","Try again")}
+const cv=R.domElement,steer=e=>tx=Math.max(-5,Math.min(5,(e.clientX/innerWidth-.5)*14));
+cv.onpointerdown=e=>{steer(e);if(!run)return;ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},C);
+let hit,d=1e9;for(const b of birds){const k=ray.ray.distanceToPoint(b.position);if(k<(b.boss?2.8:1.5)&&b.position.z<d){d=b.position.z;hit=b}}shoot(hit)};
+cv.onpointermove=e=>{if(e.pressure>0||e.buttons)steer(e)};
+onkeydown=e=>{if(e.code==="ArrowLeft"||e.code==="KeyA")tx=Math.max(-5,tx-2);if(e.code==="ArrowRight"||e.code==="KeyD")tx=Math.min(5,tx+2);
+if(e.code==="Space"&&run){e.preventDefault();shoot(birds.slice().sort((a,b)=>b.position.z-a.position.z)[0])}};
+let last=0;
+R.setAnimationLoop(ms=>{const dt=Math.min((ms-last)/1000,.05);last=ms;
+if(run){t+=dt;const v=14+level*1.5;
+for(const o of scroll){o.position.z+=v*dt;if(o.position.z>10)o.position.z-=120}
+jeep.position.x+=(tx-jeep.position.x)*Math.min(1,dt*8);
+if(!boss&&kills>=need()){boss=true;const b=bird(true);b.boss=true;b.hp=6+level*2;b.position.set(0,6,-50);birds.push(b);hud()}
+if((spawn-=dt)<0&&!boss){spawn=Math.max(.6,1.5-level*.09);const b=bird();b.hp=1;b.position.set(Math.random()*12-6,2.5+Math.random()*3,-55);birds.push(b)}
+if((rock-=dt)<0){rock=Math.max(.9,2.2-level*.12);rocks.push(mesh(new T.DodecahedronGeometry(1),0x6d597a,Math.random()*10-5,.8,-70))}
+for(const b of[...birds]){const p=b.position;b.wings.forEach(w=>w.rotation.z=w.s*Math.sin(t*12)*.5);
+if(b.boss){p.z=Math.min(p.z+10*dt,-16);p.x=Math.sin(t)*5;if(p.z>=-16&&(b.cd=(b.cd??3)-dt)<0){b.cd=Math.max(1.2,3-level*.18);const r=mesh(new T.DodecahedronGeometry(.8),0x7b2cbf,p.x,.8,p.z);rocks.push(r)}}
+else{p.z+=(7+level)*dt;p.x+=Math.sin(t*2+b.id)*dt*2;if(p.z>2){S.remove(b);birds.splice(birds.indexOf(b),1);hurt()}}}
+for(const r of[...rocks]){r.position.z+=v*dt;r.rotation.x+=dt*3;const hit=Math.abs(r.position.z)<1.6&&Math.abs(r.position.x-jeep.position.x)<1.7;
+if(hit||r.position.z>10){S.remove(r);rocks.splice(rocks.indexOf(r),1);if(hit)hurt()}}}
+for(const f of[...fx]){f.position.addScaledVector(f.v,dt);if((f.life-=dt)<0){S.remove(f);fx.splice(fx.indexOf(f),1)}}
+R.render(S,C)});
+</script></body></html>
